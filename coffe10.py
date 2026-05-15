@@ -6,7 +6,7 @@ from datetime import datetime
 # 1. CONFIGURAÇÃO DA PÁGINA E DESIGN (Rosa claro e Marrom)
 st.set_page_config(page_title="Coffee Break", page_icon="☕", layout="wide")
 
-# Aplicando as cores personalizadas que você pediu via CSS
+# Aplicando as cores personalizadas via CSS
 st.markdown("""
     <style>
     /* Fundo rosa bem claro */
@@ -106,7 +106,6 @@ with aba_vendas:
     col1, col2 = st.columns(2)
     
     with col1:
-        # Puxa produtos do banco para o menu
         df_est = pd.read_sql_query("SELECT nome, qtd, preco FROM estoque WHERE qtd > 0", conn)
         
         if not df_est.empty:
@@ -134,9 +133,9 @@ with aba_vendas:
 
     with col2:
         st.subheader("Últimas Vendas Realizadas")
-        df_vendas_rec = pd.read_sql_query("SELECT produto AS Produto, qtd AS Qtd, total AS 'Total (R$)', pagamento AS Pagamento, data AS Data FROM vendas ORDER BY id DESC LIMIT 15", conn)
+        df_vendas_rec = pd.read_sql_query("SELECT id AS ID, produto AS Produto, qtd AS Qtd, total AS 'Total (R$)', pagamento AS Pagamento, data AS Data FROM vendas ORDER BY id DESC LIMIT 15", conn)
         if not df_vendas_rec.empty:
-            st.dataframe(df_vendas_rec, use_container_width=True)
+            st.dataframe(df_vendas_rec, use_container_width=True, hide_index=True)
         else:
             st.text("Nenhuma venda realizada ainda.")
 
@@ -169,7 +168,7 @@ with aba_estoque:
     with col_list:
         st.subheader("Produtos Cadastrados")
         df_estoque_geral = pd.read_sql_query("SELECT id AS ID, nome AS Produto, qtd AS 'Em Estoque', preco AS 'Preço (R$)' FROM estoque", conn)
-        st.dataframe(df_estoque_geral, use_container_width=True)
+        st.dataframe(df_estoque_geral, use_container_width=True, hide_index=True)
         
         prod_remover = st.selectbox("Escolha um produto para apagar:", df_estoque_geral['Produto'].tolist() if not df_estoque_geral.empty else [])
         if st.button("❌ Remover Produto Selecionado"):
@@ -190,31 +189,76 @@ with aba_financeiro:
     
     # Carrega dados com base no filtro
     if tipo_filtro == "Hoje":
-        df_v = pd.read_sql_query(f"SELECT total, pagamento FROM vendas WHERE data = '{data_hoje}'", conn)
-        df_s = pd.read_sql_query(f"SELECT valor FROM saidas WHERE data = '{data_hoje}'", conn)
+        df_v = pd.read_sql_query(f"SELECT id, produto, qtd, total, pagamento, data FROM vendas WHERE data = '{data_hoje}'", conn)
+        df_s = pd.read_sql_query(f"SELECT id, descricao, valor, data FROM saidas WHERE data = '{data_hoje}'", conn)
     else:
-        df_v = pd.read_sql_query(f"SELECT total, pagamento FROM vendas WHERE data LIKE '{mes_atual}%'", conn)
-        df_s = pd.read_sql_query(f"SELECT valor FROM saidas WHERE data LIKE '{mes_atual}%'", conn)
+        df_v = pd.read_sql_query(f"SELECT id, produto, qtd, total, pagamento, data FROM vendas WHERE data LIKE '{mes_atual}%'", conn)
+        df_s = pd.read_sql_query(f"SELECT id, descricao, valor, data FROM saidas WHERE data LIKE '{mes_atual}%'", conn)
         
     total_entradas = df_v['total'].sum() if not df_v.empty else 0.0
     total_saidas = df_s['valor'].sum() if not df_s.empty else 0.0
     
     # Cálculo das formas de pagamento para Dinheiro em Caixa
     total_dinheiro_vendas = df_v[df_v['pagamento'] == 'Dinheiro']['total'].sum() if not df_v.empty else 0.0
-    # O Dinheiro Atual em Caixa é: Entradas em Dinheiro menos os gastos (Saídas)
     dinheiro_em_caixa_real = total_dinheiro_vendas - total_saidas
 
-    # Exibição dos Indicadores Visuais (Cards de Faturamento)
+    # Exibição dos Indicadores Visuais
     c1, c2, c3 = st.columns(3)
     c1.metric(label="📊 FATURAMENTO TOTAL (ENTRADAS)", value=f"R$ {total_entradas:.2f}")
     c2.metric(label="❌ TOTAL DE SAÍDAS (GASTOS)", value=f"R$ {total_saidas:.2f}")
     c3.metric(label="💵 DINHEIRO REAL NO CAIXA", value=f"R$ {dinheiro_em_caixa_real:.2f}", help="Calculado apenas sobre vendas em Dinheiro menos as despesas pagas")
 
+    # NOVA FUNÇÃO: Exportar Relatório Baseado no Filtro (Hoje ou Mês)
+    st.markdown("### Exportar Dados")
+    if not df_v.empty or not df_s.empty:
+        # Monta um CSV formatado para o Excel
+        linhas_csv = "RELATÓRIO DE VENDAS NO PERÍODO\n"
+        if not df_v.empty:
+            linhas_csv += df_v.to_csv(sep=";", index=False)
+        linhas_csv += "\n\nRELATÓRIO DE GASTOS/SAÍDAS NO PERÍODO\n"
+        if not df_s.empty:
+            linhas_csv += df_s.to_csv(sep=";", index=False)
+            
+        st.download_button(
+            label="📊 Baixar Relatório do Período para Excel (CSV)",
+            data=linhas_csv.encode('utf-8-sig'),
+            file_name=f"relatorio_coffeebreak_{tipo_filtro.lower()}_{data_hoje}.csv",
+            mime="text/csv"
+        )
+    else:
+        st.text("Sem dados cadastrados no período para exportação.")
+
     st.markdown("---")
     
-    col_saida, col_rel_saida = st.columns(2)
+    col_vendas_painel, col_saida_painel = st.columns(2)
     
-    with col_saida:
+    # SEÇÃO DE CONTROLE DE VENDAS (Com Estorno)
+    with col_vendas_painel:
+        st.subheader("Gerenciar Vendas do Período")
+        if not df_v.empty:
+            # Mostra a tabela amigável para o usuário
+            df_v_exibir = df_v.rename(columns={'id': 'ID', 'produto': 'Produto', 'qtd': 'Qtd', 'total': 'Total (R$)', 'pagamento': 'Pagamento', 'data': 'Data'})
+            st.dataframe(df_v_exibir, use_container_width=True, hide_index=True)
+            
+            # Escolha de ID para Cancelar Venda
+            id_venda_remover = st.selectbox("Estornar/Remover Venda (Selecione o ID):", df_v['id'].tolist(), key="del_venda_select")
+            if st.button("↩ Cancelar Venda Selecionada"):
+                # Devolve o item para o estoque antes de apagar a venda
+                cursor.execute("SELECT produto, qtd FROM vendas WHERE id = ?", (id_venda_remover,))
+                item_venda = cursor.fetchone()
+                if item_venda:
+                    prod_nome, prod_qtd = item_venda
+                    cursor.execute("UPDATE estoque SET qtd = qtd + ? WHERE nome = ?", (prod_qtd, prod_nome))
+                    
+                cursor.execute("DELETE FROM vendas WHERE id = ?", (id_venda_remover,))
+                conn.commit()
+                st.warning(f"Venda ID {id_venda_remover} cancelada e mercadoria devolvida ao estoque!")
+                st.rerun()
+        else:
+            st.text("Nenhuma venda registrada no período selecionado.")
+
+    # SEÇÃO DE CONTROLE DE DESPESAS (Corrigido)
+    with col_saida_painel:
         st.subheader("Registrar Saída de Caixa")
         desc_saida = st.text_input("Descrição do Gasto (Ex: Sacolas Plásticas):")
         valor_saida = st.number_input("Valor da Saída (R$):", min_value=0.0, value=5.0, step=1.0)
@@ -228,26 +272,24 @@ with aba_financeiro:
             else:
                 st.error("Insira a descrição e o valor da saída.")
 
-    with col_rel_saida:
+        st.markdown("---")
         st.subheader("Histórico de Gastos / Saídas")
-        df_todas_saidas = pd.read_sql_query("SELECT id AS ID, descricao AS Descrição, valor AS 'Valor (R$)', data AS Data FROM saidas ORDER BY id DESC", conn)
-        if not df_todas_saidas.empty:
-            st.dataframe(df_todas_saidas, use_container_width=True)
+        if not df_s.empty:
+            df_s_exibir = df_s.rename(columns={'id': 'ID', 'descricao': 'Descrição', 'valor': 'Valor (R$)', 'data': 'Data'})
+            st.dataframe(df_s_exibir, use_container_width=True, hide_index=True)
             
-            # Opção de remover saída caso lance errado
-            id_saida_remover = st.selectbox("Estornar Gasto (ID):", df_todas_saidas['ID'].tolist())
-            if st.button("↩ Remover Gasto Selecionado"):
-                cursor.execute("DELETE FROM永久 WHERE id = ?", (id_saida_remover,))
+            id_saida_remover = st.selectbox("Estornar Gasto (Selecione o ID):", df_s['id'].tolist(), key="del_gasto_select")
+            if st.button("❌ Remover Gasto Selecionado"):
                 cursor.execute("DELETE FROM saidas WHERE id = ?", (id_saida_remover,))
                 conn.commit()
-                st.warning("Gasto estornado com sucesso.")
+                st.warning(f"Gasto ID {id_saida_remover} removido do sistema.")
                 st.rerun()
         else:
-            st.text("Nenhum gasto registrado.")
+            st.text("Nenhum gasto registrado no período selecionado.")
             
     st.markdown("---")
     st.subheader("Divisão de Entradas por Tipo de Pagamento")
     if not df_v.empty:
-        df_resumo_pag = df_v.groupby('pagamento').sum().reset_index()
+        df_resumo_pag = df_v.groupby('pagamento')['total'].sum().reset_index()
         df_resumo_pag.columns = ['Forma de Pagamento', 'Total Arrecadado (R$)']
-        st.dataframe(df_resumo_pag, use_container_width=True)
+        st.dataframe(df_resumo_pag, use_container_width=True, hide_index=True)
