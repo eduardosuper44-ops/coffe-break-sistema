@@ -208,7 +208,7 @@ with aba_financeiro:
     c2.metric(label="❌ TOTAL DE SAÍDAS (GASTOS)", value=f"R$ {total_saidas:.2f}")
     c3.metric(label="💵 DINHEIRO REAL NO CAIXA", value=f"R$ {dinheiro_em_caixa_real:.2f}", help="Calculado apenas sobre vendas em Dinheiro menos as despesas pagas")
 
-    # NOVA FUNÇÃO: Exportar Relatório Baseado no Filtro (Hoje ou Mês)
+    # Exportar Relatório Baseado no Filtro (Hoje ou Mês)
     st.markdown("### Exportar Dados")
     if not df_v.empty or not df_s.empty:
         # Monta um CSV formatado para o Excel
@@ -232,32 +232,32 @@ with aba_financeiro:
     
     col_vendas_painel, col_saida_painel = st.columns(2)
     
-    # SEÇÃO DE CONTROLE DE VENDAS (Com Estorno)
+    # SEÇÃO DE CONTROLE DE VENDAS (Com a função de remover/estornar venda)
     with col_vendas_painel:
         st.subheader("Gerenciar Vendas do Período")
         if not df_v.empty:
-            # Mostra a tabela amigável para o usuário
             df_v_exibir = df_v.rename(columns={'id': 'ID', 'produto': 'Produto', 'qtd': 'Qtd', 'total': 'Total (R$)', 'pagamento': 'Pagamento', 'data': 'Data'})
             st.dataframe(df_v_exibir, use_container_width=True, hide_index=True)
             
-            # Escolha de ID para Cancelar Venda
+            # Escolha o ID da venda que foi listada na tabela acima
             id_venda_remover = st.selectbox("Estornar/Remover Venda (Selecione o ID):", df_v['id'].tolist(), key="del_venda_select")
             if st.button("↩ Cancelar Venda Selecionada"):
-                # Devolve o item para o estoque antes de apagar a venda
+                # Devolve as mercadorias de volta para as prateleiras antes de deletar o cupom
                 cursor.execute("SELECT produto, qtd FROM vendas WHERE id = ?", (id_venda_remover,))
                 item_venda = cursor.fetchone()
                 if item_venda:
                     prod_nome, prod_qtd = item_venda
                     cursor.execute("UPDATE estoque SET qtd = qtd + ? WHERE nome = ?", (prod_qtd, prod_nome))
                     
+                # Deleta a venda do histórico permanentemente
                 cursor.execute("DELETE FROM vendas WHERE id = ?", (id_venda_remover,))
                 conn.commit()
-                st.warning(f"Venda ID {id_venda_remover} cancelada e mercadoria devolvida ao estoque!")
+                st.warning(f"Venda ID {id_venda_remover} cancelada com sucesso. Os itens retornaram ao estoque!")
                 st.rerun()
         else:
             st.text("Nenhuma venda registrada no período selecionado.")
 
-    # SEÇÃO DE CONTROLE DE DESPESAS (Corrigido)
+    # SEÇÃO DE CONTROLE DE DESPESAS / SAÍDAS
     with col_saida_painel:
         st.subheader("Registrar Saída de Caixa")
         desc_saida = st.text_input("Descrição do Gasto (Ex: Sacolas Plásticas):")
